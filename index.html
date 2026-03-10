@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gaming PC Build — 3D Explorer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0b0c10;--surface:rgba(14,15,22,.92);--border:rgba(255,255,255,.06);--accent:#4af;--green:#3ddc84;--text:#c8cad0;--dim:rgba(255,255,255,.35)}
+body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;overflow:hidden;height:100vh}
+canvas{display:block;cursor:grab}canvas:active{cursor:grabbing}
+.hud{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:18px 24px;pointer-events:none}
+.brand{pointer-events:auto}
+.brand h1{font-family:'Space Mono',monospace;font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#fff}
+.brand p{font-size:10px;color:var(--dim);letter-spacing:1.5px;margin-top:2px}
+.hint{font-size:10px;color:var(--dim);letter-spacing:1px;display:flex;align-items:center;gap:6px}
+.hint .d{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:bl 2s infinite}
+@keyframes bl{0%,100%{opacity:.3}50%{opacity:1}}
+.strip{position:fixed;bottom:0;left:0;right:0;z-index:10;display:flex;justify-content:center;gap:2px;padding:0 8px 14px;flex-wrap:wrap}
+.chip{font-family:'Space Mono',monospace;font-size:9px;letter-spacing:1px;text-transform:uppercase;padding:6px 11px;background:var(--surface);border:1px solid var(--border);color:var(--dim);cursor:pointer;transition:all .25s;user-select:none}
+.chip:hover{color:#fff;border-color:rgba(255,255,255,.15)}
+.chip.on{color:var(--accent);border-color:rgba(68,170,255,.4);background:rgba(68,170,255,.06)}
+.panel{position:fixed;top:50%;right:20px;transform:translateY(-50%) translateX(110%);z-index:20;width:360px;max-height:75vh;background:var(--surface);border:1px solid var(--border);backdrop-filter:blur(24px);transition:transform .45s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;overflow:hidden}
+.panel.show{transform:translateY(-50%) translateX(0)}
+.ph{padding:20px 22px 14px;border-bottom:1px solid var(--border);position:relative;flex-shrink:0}
+.px{position:absolute;top:12px;right:12px;width:24px;height:24px;border:1px solid var(--border);background:none;color:var(--dim);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;transition:all .2s}
+.px:hover{border-color:#f54;color:#f54}
+.pt{font-family:'Space Mono',monospace;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:var(--accent);margin-bottom:6px}
+.pn{font-size:18px;font-weight:700;color:#fff;line-height:1.2}
+.pb{padding:18px 22px 24px;overflow-y:auto;flex:1}
+.pb::-webkit-scrollbar{width:3px}.pb::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1)}
+.pd{font-size:13.5px;line-height:1.7;color:rgba(255,255,255,.55);margin-bottom:18px}
+.gl{display:inline-flex;align-items:center;gap:4px;font-family:'Space Mono',monospace;font-size:8px;letter-spacing:1.5px;text-transform:uppercase;color:var(--green);padding:4px 9px;background:rgba(61,220,132,.06);border:1px solid rgba(61,220,132,.18);margin-bottom:10px}
+.gw{font-size:13px;line-height:1.7;color:rgba(61,220,132,.75);padding:12px 14px;background:rgba(61,220,132,.03);border-left:2px solid rgba(61,220,132,.25)}
+.specs{margin-top:16px}
+.sr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.03);font-size:11px}
+.sr .sl{color:var(--dim);letter-spacing:.5px;text-transform:uppercase;font-size:9px}
+.sr .sv{color:var(--accent);font-weight:600;font-family:'Space Mono',monospace;font-size:10px}
+.inst{position:fixed;bottom:55px;left:50%;transform:translateX(-50%);z-index:10;font-size:10px;color:var(--dim);letter-spacing:.5px;pointer-events:none;opacity:1;transition:opacity .5s}
+@media(max-width:768px){.panel{right:6px;left:6px;width:auto;top:auto;bottom:65px;transform:translateY(110%) translateX(0);max-height:50vh}.panel.show{transform:translateY(0) translateX(0)}}
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <div class="brand"><h1>PC Build Explorer</h1><p>Click components to inspect</p></div>
+  <div class="hint"><span class="d"></span>Drag to orbit · Scroll to zoom</div>
+</div>
+
+<div class="panel" id="P">
+  <div class="ph">
+    <button class="px" onclick="closePanel()">✕</button>
+    <div class="pt" id="pT"></div>
+    <div class="pn" id="pN"></div>
+  </div>
+  <div class="pb">
+    <p class="pd" id="pD"></p>
+    <div class="gl">⚡ Why It's Great for Gaming</div>
+    <div class="gw" id="pG"></div>
+    <div class="specs" id="pS"></div>
+  </div>
+</div>
+
+<div class="strip" id="strip"></div>
+<div class="inst" id="inst">Click any component or use the buttons below</div>
+
+<script>
+/*
+  COORDINATE SYSTEM & REAL-WORLD ORIENTATION
+  ==========================================
+  Looking at a real mid-tower PC from the front:
+  - Y is up (height)
+  - X is left-right (width)
+  - Z is front-back (depth)
+
+  Motherboard mounts VERTICALLY on the RIGHT side panel (the "motherboard tray").
+  When you look through the left tempered-glass panel, you see the motherboard face.
+  The mobo's normal faces LEFT (toward +X, the glass side).
+
+  Case dimensions (NZXT H510 reference):
+    Width  (X) = 21 cm   (side to side)
+    Height (Y) = 46 cm   (bottom to top)
+    Depth  (Z) = 42.8 cm (front to back)
+
+  The case origin is at the BOTTOM-CENTER of the case.
+
+  MOTHERBOARD (ATX 30.5cm × 24.4cm):
+    Mounted on right tray, offset ~1cm from right panel.
+    Top edge at ~Y=44 (near case top), I/O shield at the back.
+    The board is a thin vertical slab in the XZ plane (normal along +X).
+
+  Component positions are all relative to the motherboard face.
+*/
+
+// ============ DATA ============
+const DATA={
+cpu:{name:"CPU",full:"AMD Ryzen 5 7600",cat:"Processing",
+desc:"The CPU processes instructions and performs calculations for the computer. It controls how tasks are executed.",
+gaming:"It has high clock speed which makes games run smoothly.",
+specs:{"Model":"AMD Ryzen 5 7600","Cost":"$230","Socket":"AM5","Cores / Threads":"6C / 12T","Boost Clock":"5.1 GHz","TDP":"65W","Architecture":"Zen 4"}},
+gpu:{name:"GPU",full:"Gigabyte GAMING OC Radeon",cat:"Processing",
+desc:"The GPU renders graphics and images for games, videos, and applications.",
+gaming:"It can run modern games at high settings and high frame rates.",
+specs:{"Model":"Gigabyte GAMING OC Radeon","Cost":"$459.99","Memory":"GDDR6","Interface":"PCIe 4.0","Fans":"Triple Fan","Category":"Processing"}},
+ram:{name:"RAM",full:"Corsair Vengeance RGB 64 GB DDR5",cat:"Processing",
+desc:"RAM temporarily stores data for programs that are currently running so the CPU can access it quickly.",
+gaming:"Allows games to run smoothly without lag.",
+specs:{"Model":"Corsair Vengeance RGB","Cost":"$1,110.99","Capacity":"64 GB","Type":"DDR5","Modules":"2 × 32 GB","RGB":"Yes"}},
+ssd:{name:"Storage",full:"Samsung 990 PRO",cat:"Storage",
+desc:"An SSD stores files permanently using flash memory and allows fast data access.",
+gaming:"Reduces game loading time.",
+specs:{"Model":"Samsung 990 PRO","Cost":"$419.99","Interface":"NVMe PCIe 4.0","Form Factor":"M.2 2280","Read Speed":"7,450 MB/s","Write Speed":"6,900 MB/s"}},
+hdd:{name:"Motherboard",full:"Asus ROG STRIX B850-A GAMING WIFI ATX AM5",cat:"Processing",
+desc:"The motherboard connects all components together and allows them to communicate.",
+gaming:"It supports the CPU, RAM, and GPU and ensures compatibility.",
+specs:{"Model":"Asus ROG STRIX B850-A","Cost":"$249.99","Form Factor":"ATX","Socket":"AM5","WiFi":"Yes","Chipset":"B850"}},
+psu:{name:"PSU",full:"Corsair RM650 650W",cat:"Hardware Support",
+desc:"The PSU converts electricity from the wall into power for the computer components.",
+gaming:"650W provides stable power for gaming hardware.",
+specs:{"Model":"Corsair RM650","Cost":"$80","Wattage":"650W","Efficiency":"80+ Gold","Modularity":"Fully Modular","Fan":"120mm"}},
+case:{name:"Case",full:"NZXT H5 Flow",cat:"Case",
+desc:"The case holds and protects the internal components of the computer.",
+gaming:"Good airflow helps keep the system cool during gaming.",
+specs:{"Model":"NZXT H5 Flow","Cost":"$84.99","Type":"Mid-Tower ATX","Airflow":"Mesh Front Panel","Side Panel":"Tempered Glass","Fan Support":"Up to 7"}},
+cooling:{name:"CPU Cooler",full:"Corsair NAUTILUS 360 RS ARGB Liquid Cooler",cat:"Cooling System",
+desc:"Cooling fans move air through the case to remove heat.",
+gaming:"Prevents overheating during long gaming sessions.",
+specs:{"Model":"Corsair NAUTILUS 360 RS","Cost":"$129.99","Type":"360mm AIO Liquid","Fans":"3× 120mm ARGB","Airflow":"74.37 CFM","RGB":"ARGB"}},
+monitor:{name:"Monitor",full:"ASUS TUF Gaming 24\" 144Hz",cat:"Output",
+desc:"The monitor displays images and graphics created by the GPU.",
+gaming:"144Hz refresh rate makes gameplay smoother.",
+specs:{"Model":"ASUS TUF Gaming 24\"","Cost":"$180","Size":"24 inch","Refresh Rate":"144 Hz","Panel":"IPS","Resolution":"1920 × 1080"}},
+keyboard:{name:"Keyboard",full:"Redragon K552 Mechanical Keyboard",cat:"Input/Output",
+desc:"A keyboard allows the user to type and control games.",
+gaming:"Useful and popular in gaming.",
+specs:{"Model":"Redragon K552","Cost":"$40","Switches":"Mechanical (Red)","Layout":"TKL (87-key)","Backlight":"Red LED","Connection":"USB Wired"}},
+mouse:{name:"Mouse",full:"Logitech G203 Gaming Mouse",cat:"Input/Output",
+desc:"A mouse sends movement and click commands to the computer.",
+gaming:"Gaming mouses have high sensitivity for better control.",
+specs:{"Model":"Logitech G203","Cost":"$30","Sensor":"8,000 DPI","Buttons":"6 Programmable","Weight":"85g","Connection":"USB Wired"}}
+};
+
+// ============ SCENE SETUP ============
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0b0c10);
+const camera=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,0.1,600);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.1;
+renderer.outputEncoding=THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+scene.add(new THREE.AmbientLight(0x8899bb,0.4));
+const key=new THREE.DirectionalLight(0xffeedd,0.85);
+key.position.set(50,70,40);key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.near=0.1;key.shadow.camera.far=250;
+key.shadow.camera.left=-80;key.shadow.camera.right=80;
+key.shadow.camera.top=80;key.shadow.camera.bottom=-80;
+key.shadow.bias=-0.001;
+scene.add(key);
+const fill=new THREE.DirectionalLight(0x8899cc,0.35);fill.position.set(-40,35,25);scene.add(fill);
+const rim=new THREE.DirectionalLight(0x4466aa,0.25);rim.position.set(-15,25,-50);scene.add(rim);
+const accent=new THREE.PointLight(0x4488ff,0.25,80);accent.position.set(15,30,20);scene.add(accent);
+
+// ============ MATERIALS ============
+const Mt={
+  steel:()=>new THREE.MeshStandardMaterial({color:0x1a1a22,metalness:.85,roughness:.35}),
+  steelLt:()=>new THREE.MeshStandardMaterial({color:0x2a2a35,metalness:.8,roughness:.3}),
+  alumDk:()=>new THREE.MeshStandardMaterial({color:0x222230,metalness:.9,roughness:.25}),
+  alumBr:()=>new THREE.MeshStandardMaterial({color:0x3a3a48,metalness:.7,roughness:.45}),
+  glass:()=>new THREE.MeshPhysicalMaterial({color:0x0d0d15,metalness:0,roughness:.05,transmission:.88,thickness:.4,transparent:true,opacity:.25}),
+  pcb:()=>new THREE.MeshStandardMaterial({color:0x0a2e1e,metalness:.1,roughness:.7}),
+  pcbBk:()=>new THREE.MeshStandardMaterial({color:0x0a0a0e,metalness:.15,roughness:.6}),
+  copper:()=>new THREE.MeshStandardMaterial({color:0xb87333,metalness:.95,roughness:.3}),
+  nickel:()=>new THREE.MeshStandardMaterial({color:0x888890,metalness:.95,roughness:.2}),
+  ihs:()=>new THREE.MeshStandardMaterial({color:0x999aaa,metalness:.9,roughness:.15}),
+  black:()=>new THREE.MeshStandardMaterial({color:0x0e0e12,metalness:.3,roughness:.6}),
+  rubber:()=>new THREE.MeshStandardMaterial({color:0x222225,metalness:0,roughness:.95}),
+  fanBlade:()=>new THREE.MeshStandardMaterial({color:0xc8c0aa,metalness:.1,roughness:.5}),
+  fanFrame:()=>new THREE.MeshStandardMaterial({color:0x151518,metalness:.3,roughness:.6}),
+  screen:()=>new THREE.MeshStandardMaterial({color:0x040408,metalness:.1,roughness:.05,emissive:0x0a1822,emissiveIntensity:.5}),
+  keycap:()=>new THREE.MeshStandardMaterial({color:0x1a1a20,metalness:.05,roughness:.7}),
+  mouseS:()=>new THREE.MeshStandardMaterial({color:0x111115,metalness:.2,roughness:.4}),
+  rgb:c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.6,metalness:.3,roughness:.4}),
+  desk:()=>new THREE.MeshStandardMaterial({color:0x181820,metalness:0,roughness:.85}),
+  hpipe:()=>new THREE.MeshStandardMaterial({color:0xaa7744,metalness:.92,roughness:.2}),
+  ramHS:()=>new THREE.MeshStandardMaterial({color:0x1a1a25,metalness:.85,roughness:.25}),
+  white:()=>new THREE.MeshStandardMaterial({color:0xbbbbbb,metalness:.1,roughness:.7}),
+  mesh:()=>new THREE.MeshStandardMaterial({color:0x151520,metalness:.6,roughness:.5,transparent:true,opacity:.6}),
+};
+
+// ============ SCENE OBJECTS ============
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(300,300),new THREE.MeshStandardMaterial({color:0x0d0d14,metalness:.1,roughness:.9}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const deskG=new THREE.Mesh(new THREE.BoxGeometry(140,2.5,65),Mt.desk());
+deskG.position.set(0,1.25,0);deskG.receiveShadow=true;deskG.castShadow=true;scene.add(deskG);
+const DT=2.5; // desk top Y
+
+// Clickable tracking
+const groups={};const clickable=[];
+function grp(k){const g=new THREE.Group();g.userData={key:k};groups[k]=g;scene.add(g);return g;}
+function hit(m,k){m.userData={key:k};clickable.push(m);}
+function box(w,h,d,mat){return new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);}
+function cyl(r,h,seg,mat){return new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),mat);}
+
+/*
+  CASE COORDINATE SYSTEM
+  ======================
+  Case origin = bottom-center of case interior
+  Case sits on left side of desk
+
+  Looking at the case from the LEFT (glass) side:
+    - Motherboard is mounted on the RIGHT interior wall (the "tray"), facing us
+    - Mobo is a vertical slab: its width spans Z (front-to-back), height spans Y
+    - Components protrude toward us (toward +X / glass side)
+
+  RIGHT panel (solid)  = X = -W/2 = -10.5
+  LEFT panel (glass)   = X = +W/2 = +10.5
+  Mobo tray sits at    = X = -10.5 + 1 = -9.5 (offset 1cm from right panel)
+  Mobo face (component side) = X = -9.5 + 0.16 = -9.34
+  Components extend from mobo face toward +X (toward glass)
+
+  FRONT of case = Z = +D/2 = +21.4
+  BACK of case  = Z = -D/2 = -21.4
+
+  I/O shield (back of mobo) is at Z near -21.4 (back of case)
+  Mobo top edge is near Y = 44 (2cm below case top)
+*/
+
+const CX=-30, CY=DT, CZ=0; // Case position on desk
+const W=21, H=46, D=42.8;
+const TRAY_X = -W/2 + 1.5;      // motherboard tray X inside case
+const MB_FACE = TRAY_X + 0.16;   // component-side face of motherboard
+// Mobo: 30.5cm tall (Y), 24.4cm wide (Z, front-to-back)
+// Top of mobo at Y=44, so bottom at Y=44-30.5=13.5
+// Mobo centered on Z, I/O at back: mobo back edge at Z = -D/2 + 1 = -20.4
+// So mobo spans Z from -20.4 to -20.4+24.4 = +4.0
+const MB_TOP = 44;
+const MB_BOT = MB_TOP - 30.5; // 13.5
+const MB_BACK_Z = -D/2 + 1.5; // -19.9
+const MB_FRONT_Z = MB_BACK_Z + 24.4; // +4.5
+const MB_CENTER_Z = (MB_BACK_Z + MB_FRONT_Z) / 2; // -7.7
+const PSU_SHROUD_Y = 12; // PSU shroud divider height
+
+// ============ CASE ============
+(()=>{
+const g=grp('case');g.position.set(CX,CY,CZ);
+const t=0.8;
+
+// Right panel (solid, motherboard tray side)
+const rp=box(t,H,D,Mt.steel());rp.position.set(-W/2,H/2,0);rp.castShadow=true;g.add(rp);hit(rp,'case');
+
+// Left panel (tempered glass)
+const lp=box(t*.5,H*.88,D*.88,Mt.glass());lp.position.set(W/2,H/2,0);g.add(lp);hit(lp,'case');
+// Glass frame top/bottom
+[H*.94,H*.06].forEach(y=>{const f=box(t,1.5,D*.88,Mt.steelLt());f.position.set(W/2,y,0);g.add(f);});
+// Glass frame front/back
+[D*.44,-D*.44].forEach(z=>{const f=box(t,H*.88,1.5,Mt.steelLt());f.position.set(W/2,H/2,z);g.add(f);});
+
+// Back panel (with I/O cutouts)
+const bp=box(W,H,t,Mt.steel());bp.position.set(0,H/2,-D/2);bp.castShadow=true;g.add(bp);hit(bp,'case');
+
+// Top panel
+const tp=box(W,t,D,Mt.steelLt());tp.position.set(0,H,0);tp.castShadow=true;g.add(tp);hit(tp,'case');
+
+// Bottom panel
+const bt=box(W,t,D,Mt.steel());bt.position.set(0,t/2,0);g.add(bt);
+
+// Front panel (mesh)
+const fp=box(W,H,t,Mt.mesh());fp.position.set(0,H/2,D/2);fp.castShadow=true;g.add(fp);hit(fp,'case');
+
+// Mesh ventilation lines on front
+for(let y=6;y<H-2;y+=2){
+  const line=box(W*.72,.5,.08,new THREE.MeshStandardMaterial({color:0x080810,metalness:.4,roughness:.6}));
+  line.position.set(0,y,D/2+t/2+.01);g.add(line);
+}
+
+// PSU shroud (horizontal divider)
+const shroud=box(W-2,t,D-3,Mt.steelLt());
+shroud.position.set(0,PSU_SHROUD_Y,0);g.add(shroud);
+
+// Feet
+[[-W*.38,-D*.35],[-W*.38,D*.35],[W*.38,-D*.35],[W*.38,D*.35]].forEach(([x,z])=>{
+  const f=box(3,1.5,3,Mt.rubber());f.position.set(x,-.75,z);g.add(f);
+});
+
+// I/O shield area (back panel)
+const io=box(15,4,.3,Mt.alumDk());io.position.set(TRAY_X+7.5,MB_TOP-2,-D/2+.5);g.add(io);
+
+// PCIe slot covers (back panel, below I/O)
+for(let i=0;i<7;i++){
+  const slot=box(1.2,.15,.3,Mt.steelLt());
+  slot.position.set(TRAY_X+3,MB_TOP-7-i*2.1,-D/2+.3);g.add(slot);
+}
+
+// Rear exhaust fan (120mm)
+const rearFan=box(12,12,1.5,Mt.fanFrame());
+rearFan.position.set(TRAY_X+7,MB_TOP-8,-D/2+1);g.add(rearFan);
+const rearDisc=cyl(5,.3,20,Mt.fanBlade());
+rearDisc.rotation.x=Math.PI/2;rearDisc.position.set(TRAY_X+7,MB_TOP-8,-D/2+1);g.add(rearDisc);
+
+// Front intake fans (2× 140mm)
+[20,35].forEach(y=>{
+  const ff=box(14,14,1.5,Mt.fanFrame());ff.position.set(0,y,D/2-2);g.add(ff);
+  const fd=cyl(6,.3,20,Mt.fanBlade());fd.rotation.x=Math.PI/2;fd.position.set(0,y,D/2-2);g.add(fd);
+});
+
+// MOTHERBOARD (mounted on tray, facing +X)
+const mobo=box(.16,30.5,24.4,Mt.pcb());
+mobo.position.set(TRAY_X,MB_BOT+30.5/2,MB_CENTER_Z);g.add(mobo);
+
+// VRM heatsinks (top edge & left of socket area on mobo)
+const vrm1=box(1.5,1.5,6,Mt.alumBr());vrm1.position.set(MB_FACE+.75,MB_TOP-1.5,MB_BACK_Z+4);g.add(vrm1);
+const vrm2=box(1.5,6,1.5,Mt.alumBr());vrm2.position.set(MB_FACE+.75,MB_TOP-5,MB_BACK_Z+1);g.add(vrm2);
+
+// Chipset heatsink (lower right area of mobo)
+const chs=box(3,.8,3,Mt.alumDk());chs.position.set(MB_FACE+.4, MB_BOT+5, MB_CENTER_Z+5);g.add(chs);
+
+// Small PCB chips scattered on mobo
+for(let i=0;i<10;i++){
+  const c=box(.3,1+Math.random()*1.5, .8+Math.random(), Mt.pcbBk());
+  c.position.set(MB_FACE+.15, MB_BOT+3+Math.random()*25, MB_BACK_Z+2+Math.random()*20);g.add(c);
+}
+})();
+
+// CPU socket area: centered ~7cm below mobo top, ~8cm from back edge
+// Real: CPU sits about 1/3 from top, roughly centered horizontally
+const CPU_Y = MB_TOP - 9; // ~Y=35
+const CPU_Z = MB_BACK_Z + 10; // ~Z=-9.9
+
+// ============ CPU ============
+(()=>{
+const g=grp('cpu');g.position.set(CX,CY,CZ);
+
+// Socket retention frame
+const frame=box(5.8,.3,5.8,Mt.alumDk());
+frame.rotation.z=Math.PI/2; // make it face +X
+// Actually: the socket sits on the mobo face. Width=Z, Height=Y, depth protrudes in X
+const sf=box(.35,5.8,5.8,Mt.alumDk());
+sf.position.set(MB_FACE+.17,CPU_Y,CPU_Z);g.add(sf);hit(sf,'cpu');
+
+// CPU substrate
+const sub=box(.15,4.7,4.7,Mt.pcb());
+sub.position.set(MB_FACE+.42,CPU_Y,CPU_Z);g.add(sub);
+
+// IHS (heat spreader) — the shiny metal top you see
+const ihs=box(.4,4.5,4.5,Mt.ihs());
+ihs.position.set(MB_FACE+.65,CPU_Y,CPU_Z);ihs.castShadow=true;g.add(ihs);hit(ihs,'cpu');
+
+// Socket lever
+const lever=box(.2,.3,4,Mt.steelLt());
+lever.position.set(MB_FACE+.3,CPU_Y-3.2,CPU_Z);g.add(lever);
+
+// Capacitors around socket
+for(let i=0;i<14;i++){
+  const cap=box(.2,.25,.25,Mt.pcbBk());
+  cap.position.set(MB_FACE+.1,CPU_Y+3.5,CPU_Z-3.5+i*.5);g.add(cap);
+}
+})();
+
+// ============ CPU COOLER (dual tower, 16.5cm tall from base) ============
+(()=>{
+const g=grp('cooling');g.position.set(CX,CY,CZ);
+// Cooler sits ON the CPU, extending from mobo face toward the glass (+X direction)
+// Base sits at MB_FACE + ~1cm (CPU height), towers extend in +X
+const baseX=MB_FACE+1.0;
+
+// Copper contact base
+const base=box(.4,4,4,Mt.copper());
+base.position.set(baseX,CPU_Y,CPU_Z);g.add(base);hit(base,'cooling');
+
+// 6 heat pipes running from base upward through fin stacks
+// In real orientation: pipes go from base into the fin towers (in +X direction)
+for(let i=0;i<6;i++){
+  const pipe=cyl(.3,14,8,Mt.hpipe());
+  pipe.rotation.z=Math.PI/2; // lay horizontal in X
+  pipe.position.set(baseX+7.5, CPU_Y-1.5+i*.6, CPU_Z);
+  g.add(pipe);hit(pipe,'cooling');
+}
+
+// Twin fin towers (each ~6.5W × 14H × 9.5D in real, here W=X depth, H=Y, D=Z)
+[-4.5,4.5].forEach(zOff=>{
+  const fins=box(9.5,14,6.5,Mt.nickel());
+  fins.position.set(baseX+7,CPU_Y,CPU_Z+zOff);fins.castShadow=true;
+  g.add(fins);hit(fins,'cooling');
+
+  // Fin line details
+  for(let f=0;f<11;f++){
+    const fl=box(9.6,.12,6.6,Mt.alumBr());
+    fl.position.set(baseX+7,CPU_Y-6+f*1.2,CPU_Z+zOff);g.add(fl);
+  }
+});
+
+// Fan between towers (140mm = 14cm, thin)
+const fan=box(1.2,14,14,Mt.fanFrame());
+fan.position.set(baseX+7,CPU_Y,CPU_Z);g.add(fan);hit(fan,'cooling');
+const disc=cyl(6.2,.3,20,Mt.fanBlade());
+disc.rotation.z=Math.PI/2;disc.position.set(baseX+7,CPU_Y,CPU_Z);g.add(disc);
+})();
+
+// RAM slots: to the right of the CPU socket (toward front of case, +Z)
+// Typically 2 slots, spaced 1cm apart
+const RAM_Z = CPU_Z + 6; // right of CPU toward front
+
+// ============ RAM (2 sticks) ============
+(()=>{
+const g=grp('ram');g.position.set(CX,CY,CZ);
+[0,1.2].forEach((off,i)=>{
+  const z=RAM_Z+off;
+  // DDR5 DIMM: 13.3cm tall (Y), 0.12cm thick (protrudes in X), ~3cm PCB visible above slot
+  // Sticks are vertical, slotted into mobo, protruding in +X
+
+  // PCB
+  const pcb=box(.12,13.3,.8,Mt.pcbBk());
+  pcb.position.set(MB_FACE+.06, MB_BOT+15+13.3/2, z);g.add(pcb);hit(pcb,'ram');
+
+  // Heatspreader wrapping the PCB (adds ~0.1cm each side in X, taller)
+  const hs=box(.25,4.4,.85,Mt.ramHS());
+  hs.position.set(MB_FACE+.12, MB_BOT+15+13.3-.5, z);g.add(hs);hit(hs,'ram');
+  const hs2=box(.25,4.4,.85,Mt.ramHS());
+  hs2.position.set(MB_FACE+.12, MB_BOT+15+4, z);g.add(hs2);
+
+  // RGB strip on top
+  const rgb=box(.25,.35,.85,Mt.rgb(0x4488ff));
+  rgb.position.set(MB_FACE+.12, MB_BOT+15+13.5, z);g.add(rgb);
+
+  // DRAM chips on PCB
+  for(let c=0;c<8;c++){
+    const chip=box(.04,1,.5,Mt.pcbBk());
+    chip.position.set(MB_FACE+.2, MB_BOT+16+c*1.4, z);g.add(chip);
+  }
+});
+})();
+
+// ============ GPU (33.6L × 14H × 6.1D thick, triple slot) ============
+// GPU plugs into PCIe x16 slot, hangs below the CPU area
+// In our coord: GPU is a big slab extending in +X from the mobo
+// Length runs along Z (front-to-back), height in Y, thickness in X
+(()=>{
+const g=grp('gpu');g.position.set(CX,CY,CZ);
+// PCIe slot is typically ~5cm below CPU socket
+const GPU_Y = CPU_Y - 10; // center Y of GPU
+// GPU length = 33.6cm, card extends from PCIe bracket at back toward front
+const GPU_BACK_Z = MB_BACK_Z + 1; // near back panel
+const GPU_CENTER_Z = GPU_BACK_Z + 33.6/2;
+// GPU thickness = 6.1cm, extending from mobo face outward
+const GPU_X = MB_FACE + 6.1/2 + 0.5;
+
+// Main shroud body
+const body=box(6.1,14,33.6,Mt.alumDk());
+body.position.set(GPU_X,GPU_Y,GPU_CENTER_Z);body.castShadow=true;
+g.add(body);hit(body,'gpu');
+
+// Backplate (face closest to mobo / top side)
+const bp=box(.2,14,33.6,Mt.alumBr());
+bp.position.set(MB_FACE+.3,GPU_Y,GPU_CENTER_Z);g.add(bp);hit(bp,'gpu');
+
+// 3 fans on the VISIBLE side (facing glass, +X face)
+const fanFaceX = GPU_X + 6.1/2 + .1;
+[-10,0,10].forEach(zOff=>{
+  const recess=cyl(4.5,.3,28,Mt.fanFrame());
+  recess.rotation.z=Math.PI/2;
+  recess.position.set(fanFaceX,GPU_Y,GPU_CENTER_Z+zOff);g.add(recess);hit(recess,'gpu');
+
+  // Hub
+  const hub=cyl(1.2,.4,14,Mt.steelLt());
+  hub.rotation.z=Math.PI/2;
+  hub.position.set(fanFaceX+.05,GPU_Y,GPU_CENTER_Z+zOff);g.add(hub);
+
+  // Blades
+  for(let b=0;b<9;b++){
+    const a=(b/9)*Math.PI*2;
+    const blade=box(.12,3.2,.6,Mt.fanBlade());
+    blade.position.set(fanFaceX+.05, GPU_Y+Math.cos(a)*2.8, GPU_CENTER_Z+zOff+Math.sin(a)*2.8);
+    blade.rotation.x=a+.4;g.add(blade);
+  }
+});
+
+// PCIe bracket (at back of case)
+const bracket=box(6.1,12,.3,Mt.steelLt());
+bracket.position.set(GPU_X,GPU_Y,MB_BACK_Z-.3);g.add(bracket);
+
+// Power connector (top edge, 16-pin)
+const pwr=box(1.5,3.5,1.8,Mt.black());
+pwr.position.set(GPU_X,GPU_Y+7.5,GPU_CENTER_Z+5);g.add(pwr);
+
+// RGB accent strip (bottom edge, visible through glass)
+const rgbS=box(.3,.3,28,Mt.rgb(0x00ff66));
+rgbS.position.set(fanFaceX+.1,GPU_Y-6.8,GPU_CENTER_Z);g.add(rgbS);
+
+// Brand text area
+const brand=box(.05,1,8,Mt.steelLt());
+brand.position.set(fanFaceX+.15,GPU_Y-5,GPU_CENTER_Z+5);g.add(brand);
+})();
+
+// ============ SSD (M.2 on mobo, below GPU area) ============
+(()=>{
+const g=grp('ssd');g.position.set(CX,CY,CZ);
+// M.2 slot typically between CPU and chipset, on the mobo face
+const SSD_Y = MB_BOT + 8;
+const SSD_Z = MB_CENTER_Z + 3;
+
+// M.2 stick (2.2cm wide in Z, 8cm long in Y, 0.2cm thick in X)
+const stick=box(.2,8,2.2,new THREE.MeshStandardMaterial({color:0x0f1a0f,metalness:.3,roughness:.5}));
+stick.position.set(MB_FACE+.1,SSD_Y,SSD_Z);g.add(stick);hit(stick,'ssd');
+
+// Controller chip
+const ctrl=box(.15,1,1,Mt.ihs());
+ctrl.position.set(MB_FACE+.25,SSD_Y+2.5,SSD_Z);g.add(ctrl);
+
+// NAND chips
+for(let i=0;i<3;i++){
+  const nand=box(.1,1.5,1.4,Mt.pcbBk());
+  nand.position.set(MB_FACE+.22,SSD_Y-1-i*2,SSD_Z);g.add(nand);
+}
+
+// Heatsink cover
+const hs=box(.35,8.4,2.6,Mt.alumBr());
+hs.position.set(MB_FACE+.4,SSD_Y,SSD_Z);g.add(hs);hit(hs,'ssd');
+
+// M.2 retention screw
+const screw=cyl(.15,.2,6,Mt.nickel());
+screw.rotation.z=Math.PI/2;
+screw.position.set(MB_FACE+.55,SSD_Y-3.8,SSD_Z);g.add(screw);
+})();
+
+// ============ HDD (in PSU shroud, below divider) ============
+(()=>{
+const g=grp('hdd');g.position.set(CX,CY,CZ);
+// 14.7cm deep (Z), 10.2cm wide (X...but in our case it sits in a drive cage)
+// Let's orient: length along Z, width along X, height along Y
+const hddY = 7; // below shroud
+const hddZ = 5;
+
+const body=box(10.2,2.6,14.7,Mt.alumBr());
+body.position.set(2,hddY,hddZ);body.castShadow=true;g.add(body);hit(body,'hdd');
+
+// Label
+const label=box(7,.02,10,Mt.white());
+label.position.set(2,hddY+1.31,hddZ);g.add(label);
+
+// SATA connectors
+const sata=box(2,.6,.8,Mt.black());
+sata.position.set(2,hddY,hddZ-14.7/2-.4);g.add(sata);
+const sataPwr=box(3,.6,.8,Mt.black());
+sataPwr.position.set(5,hddY,hddZ-14.7/2-.4);g.add(sataPwr);
+})();
+
+// ============ PSU (bottom rear of case) ============
+(()=>{
+const g=grp('psu');g.position.set(CX,CY,CZ);
+const pW=15,pH=8.6,pD=14;
+// PSU sits at bottom-back, fan facing down
+const pY = pH/2 + 1;
+const pZ = -D/2 + pD/2 + 2;
+
+const body=box(pW,pH,pD,Mt.black());
+body.position.set(0,pY,pZ);body.castShadow=true;g.add(body);hit(body,'psu');
+
+// Label
+const label=box(9,5,.05,new THREE.MeshStandardMaterial({color:0x222228,metalness:.6,roughness:.4}));
+label.position.set(0,pY,pZ+pD/2+.03);g.add(label);
+
+// Fan grille (bottom)
+const grille=cyl(5.8,.2,20,Mt.fanFrame());
+grille.position.set(0,1,pZ);g.add(grille);
+
+// Modular cable sockets (front face)
+for(let r=0;r<2;r++) for(let c=0;c<4;c++){
+  const sock=box(1.8,1,.2,Mt.alumDk());
+  sock.position.set(-4+c*2.8, pY-2+r*2.5, pZ+pD/2+.03);g.add(sock);
+}
+
+// AC inlet (back)
+const inlet=box(3,2.5,.3,Mt.alumDk());
+inlet.position.set(0,pY,pZ-pD/2-.15);g.add(inlet);
+// Power switch
+const sw=box(1.5,.8,.3,Mt.steelLt());
+sw.position.set(5.5,pY,pZ-pD/2-.15);g.add(sw);
+})();
+
+// ============ MONITOR ============
+(()=>{
+const g=grp('monitor');g.position.set(20,DT,-15);
+const sW=61.4,sH=36.4,sD=1.8,stH=8,bH=1.5;
+
+const screen=box(sW,sH,sD,Mt.screen());
+screen.position.set(0,stH+bH+sH/2,0);g.add(screen);hit(screen,'monitor');
+
+const bezel=box(sW+1,sH+1,sD+.4,Mt.alumDk());
+bezel.position.set(0,stH+bH+sH/2,-.25);g.add(bezel);hit(bezel,'monitor');
+
+const botB=box(8,.8,sD+.6,Mt.steelLt());
+botB.position.set(0,stH+bH+.4,-.25);g.add(botB);
+
+const neck=box(3,stH,3,Mt.alumDk());
+neck.position.set(0,bH+stH/2,1.5);g.add(neck);
+
+const base=box(22,bH,22,Mt.alumDk());
+base.position.set(0,bH/2,3);base.castShadow=true;g.add(base);
+
+g.add(new THREE.PointLight(0x223344,.15,40).translateX(0)||
+  (()=>{const l=new THREE.PointLight(0x223344,.15,40);l.position.set(0,stH+bH+sH/2,5);return l;})());
+})();
+
+// ============ KEYBOARD ============
+(()=>{
+const g=grp('keyboard');g.position.set(15,DT,18);
+const kW=44,kH=3.5,kD=13.5;
+
+const base=box(kW,kH,kD,Mt.alumDk());
+base.position.set(0,kH/2,0);base.castShadow=true;g.add(base);hit(base,'keyboard');
+
+const keyW=1.5,gap=.22;
+[{n:15,z:-kD/2+1.2},{n:15,z:-kD/2+3.2},{n:14,z:-kD/2+5.2},{n:13,z:-kD/2+7.2},{n:12,z:-kD/2+9.2},{n:9,z:-kD/2+11.2}]
+.forEach(row=>{
+  for(let c=0;c<row.n;c++){
+    const isSpace=row.n===9&&c===4;
+    const w=isSpace?keyW*4:keyW;
+    const kc=box(w,.55,keyW,Mt.keycap());
+    kc.position.set(-kW/2+1.5+c*(keyW+gap)+(isSpace?2.5:0),kH+.28,row.z);
+    g.add(kc);if(c%4===0)hit(kc,'keyboard');
+  }
+});
+
+const rgb=box(kW,.12,kD,Mt.rgb(0x3333ff));
+rgb.position.set(0,.06,0);g.add(rgb);
+})();
+
+// ============ MOUSE ============
+(()=>{
+const g=grp('mouse');g.position.set(42,DT,18);
+const mW=6.8,mH=4,mD=12.5;
+
+const bodyGeo=new THREE.SphereGeometry(3.2,24,16);
+const body=new THREE.Mesh(bodyGeo,Mt.mouseS());
+body.scale.set(mW/6.4,mH/6.4,mD/6.4);
+body.position.set(0,mH*.45,0);body.castShadow=true;g.add(body);hit(body,'mouse');
+
+const lBtn=box(mW*.42,.12,mD*.5,Mt.alumDk());
+lBtn.position.set(-mW*.13,mH*.82,-mD*.1);g.add(lBtn);hit(lBtn,'mouse');
+const rBtn=box(mW*.42,.12,mD*.5,Mt.alumDk());
+rBtn.position.set(mW*.13,mH*.82,-mD*.1);g.add(rBtn);hit(rBtn,'mouse');
+
+const seam=box(.08,.15,mD*.5,Mt.black());
+seam.position.set(0,mH*.83,-mD*.1);g.add(seam);
+
+const wheel=cyl(.4,.8,12,Mt.nickel());
+wheel.rotation.z=Math.PI/2;wheel.position.set(0,mH*.85,-mD*.25);g.add(wheel);
+
+// Side buttons
+const s1=box(.12,.5,1.2,Mt.steelLt());s1.position.set(-mW*.48,mH*.5,0);g.add(s1);
+const s2=box(.12,.5,1.2,Mt.steelLt());s2.position.set(-mW*.48,mH*.5,1.5);g.add(s2);
+
+// PTFE feet
+[-mD*.35,mD*.35].forEach(z=>{
+  const f=box(mW*.6,.05,.6,Mt.white());f.position.set(0,.025,z);g.add(f);
+});
+
+// DPI LED
+const led=box(.5,.08,.5,Mt.rgb(0xff2244));
+led.position.set(0,mH*.7,-mD*.42);g.add(led);
+})();
+
+// ============ ORBIT CONTROLS ============
+let drag=false,px=0,py=0;
+let aX=.6,aY=.35,dst=115;
+let tX=0,tY=28,tZ=0;
+let caX=aX,caY=aY,cd=dst,ctX=tX,ctY=tY,ctZ=tZ;
+
+const cv=renderer.domElement;
+cv.addEventListener('mousedown',e=>{drag=true;px=e.clientX;py=e.clientY;});
+cv.addEventListener('mousemove',e=>{if(!drag)return;caX+=(e.clientX-px)*.005;caY=Math.max(-.1,Math.min(1.3,caY-(e.clientY-py)*.005));px=e.clientX;py=e.clientY;});
+cv.addEventListener('mouseup',()=>drag=false);
+cv.addEventListener('mouseleave',()=>drag=false);
+cv.addEventListener('wheel',e=>{cd=Math.max(20,Math.min(200,cd+e.deltaY*.08));});
+cv.addEventListener('touchstart',e=>{if(e.touches.length===1){drag=true;px=e.touches[0].clientX;py=e.touches[0].clientY;}},{passive:true});
+cv.addEventListener('touchmove',e=>{if(!drag||e.touches.length!==1)return;caX+=(e.touches[0].clientX-px)*.005;caY=Math.max(-.1,Math.min(1.3,caY-(e.touches[0].clientY-py)*.005));px=e.touches[0].clientX;py=e.touches[0].clientY;},{passive:true});
+cv.addEventListener('touchend',()=>drag=false);
+
+// ============ CLICK ============
+const rc=new THREE.Raycaster();const pt=new THREE.Vector2();let cs={x:0,y:0};
+cv.addEventListener('mousedown',e=>{cs={x:e.clientX,y:e.clientY};});
+cv.addEventListener('click',e=>{
+  if(Math.abs(e.clientX-cs.x)>4||Math.abs(e.clientY-cs.y)>4)return;
+  pt.x=(e.clientX/innerWidth)*2-1;pt.y=-(e.clientY/innerHeight)*2+1;
+  rc.setFromCamera(pt,camera);
+  const h=rc.intersectObjects(clickable);
+  if(h.length>0){const k=h[0].object.userData.key;if(k&&DATA[k])sel(k);}
+});
+cv.addEventListener('mousemove',e=>{
+  if(drag)return;pt.x=(e.clientX/innerWidth)*2-1;pt.y=-(e.clientY/innerHeight)*2+1;
+  rc.setFromCamera(pt,camera);cv.style.cursor=rc.intersectObjects(clickable).length>0?'pointer':'grab';
+});
+
+// ============ NAV ============
+const strip=document.getElementById('strip');
+Object.keys(DATA).forEach(k=>{
+  const b=document.createElement('div');b.className='chip';b.textContent=DATA[k].name;b.dataset.key=k;
+  b.addEventListener('click',()=>sel(k));strip.appendChild(b);
+});
+
+// ============ PANEL ============
+let active=null;
+function sel(k){
+  active=k;const d=DATA[k];
+  document.getElementById('pT').textContent=d.cat;
+  document.getElementById('pN').textContent=d.full;
+  document.getElementById('pD').textContent=d.desc;
+  document.getElementById('pG').textContent=d.gaming;
+  let s='';Object.entries(d.specs).forEach(([l,v])=>{s+=`<div class="sr"><span class="sl">${l}</span><span class="sv">${v}</span></div>`;});
+  document.getElementById('pS').innerHTML=s;
+  document.getElementById('P').classList.add('show');
+  document.getElementById('inst').style.opacity='0';
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c.dataset.key===k));
+
+  const grpObj=groups[k];
+  if(grpObj){
+    const b3=new THREE.Box3().setFromObject(grpObj);
+    const cen=new THREE.Vector3();b3.getCenter(cen);
+    ctX=cen.x;ctY=cen.y;ctZ=cen.z;
+    const sz=new THREE.Vector3();b3.getSize(sz);
+    cd=Math.max(20,Math.max(sz.x,sz.y,sz.z)*3.2);
+  }
+}
+function closePanel(){
+  document.getElementById('P').classList.remove('show');
+  document.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));
+  active=null;document.getElementById('inst').style.opacity='1';
+  ctX=0;ctY=28;ctZ=0;cd=115;
+}
+
+// ============ ANIMATE ============
+function animate(){
+  requestAnimationFrame(animate);
+  aX+=(caX-aX)*.06;aY+=(caY-aY)*.06;dst+=(cd-dst)*.06;
+  tX+=(ctX-tX)*.04;tY+=(ctY-tY)*.04;tZ+=(ctZ-tZ)*.04;
+  camera.position.x=tX+Math.sin(aX)*Math.cos(aY)*dst;
+  camera.position.y=tY+Math.sin(aY)*dst;
+  camera.position.z=tZ+Math.cos(aX)*Math.cos(aY)*dst;
+  camera.lookAt(tX,tY,tZ);
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
